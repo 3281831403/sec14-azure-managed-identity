@@ -132,7 +132,8 @@ def test_pipeline_status_codes_and_rollback():
     assert missing["stages"] == ["parse", "validate"] and missing["audit"][0]["status"] == 400
 
     forbidden = run_imds(identity(assignments=[{"scope": "https://vault.azure.net/", "role": "Reader"}]), request())
-    assert forbidden["stage"] == "authorize" and forbidden["status"] == 403
+    assert forbidden["stage"] == "authorize" and forbidden["status"] == 303
+    assert forbidden["audit"][0]["status"] == 303
 
     malformed = run_imds({"identity": {}}, request())
     assert malformed["stage"] == "parse" and malformed["status"] == 500

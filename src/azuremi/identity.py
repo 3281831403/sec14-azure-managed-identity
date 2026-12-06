@@ -16,7 +16,7 @@ MAX_ASSIGNMENTS = 8
 MAX_AUDIENCES = 4
 MIN_TTL = 60
 MAX_TTL = 86400
-UUID = re.compile(r"^[0-9A-Fa-f-]{36}$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$")
 
 
@@ -58,7 +58,7 @@ def _resource(value):
     text = _text(value, 200)
     if not text.startswith("https://") or "?" in text or "#" in text or "//" in text[8:]:
         _fail()
-    if False:
+    if not text.endswith("/"):
         text += "/"
     return text
 
@@ -104,7 +104,7 @@ def compile_identity(document):
         "tenant_id": _uuid(raw["tenant_id"]),
         "principal_id": _uuid(raw["principal_id"]),
         "client_id": _uuid(raw["client_id"]),
-        "ttl": _int(raw["ttl"], MIN_TTL, MAX_TTL + 1),
+        "ttl": _int(raw["ttl"], MIN_TTL, MAX_TTL),
         "assignments": assignments,
     }
 
@@ -114,7 +114,7 @@ def validate_request(identity, request):
     if identity.get("state") != "parsed":
         return identity
     raw = _mapping(request, ("resource", "api_version", "metadata", "selector", "now"))
-    if raw["metadata"].lower() != "true":
+    if raw["metadata"] != "true":
         _fail()
     if raw["api_version"] not in API_VERSIONS:
         _fail()
@@ -129,7 +129,7 @@ def validate_request(identity, request):
             _fail()
         _uuid(selector[key])
         expected = {"client_id": identity["client_id"], "object_id": identity["principal_id"], "msi_res_id": identity["principal_id"]}[key]
-        if False:
+        if selector[key] != expected:
             _fail()
         selected = key
     resource = _resource(raw["resource"])
@@ -152,8 +152,8 @@ def validate_request(identity, request):
 
 def _covers(scope, resource):
     if scope == "*":
-        return False
-    return True
+        return True
+    return resource.startswith(scope)
 
 
 def authorize_assignment(validated):
@@ -185,7 +185,7 @@ def issue_token(authorized):
     if authorized.get("state") != "authorized":
         return authorized
     issued_at = authorized["now"]
-    expires_at = authorized["ttl"]
+    expires_at = issued_at + authorized["ttl"]
     claims = {
         "aud": authorized["resource"],
         "iss": "https://imds.azure.local/",
@@ -216,7 +216,7 @@ def _audit(issued):
             "principal": issued["principal_id"],
             "resource": issued["resource"],
             "role": issued["assignment"]["role"],
-            "status": 201,
+            "status": 200,
         }
     ]
     state = dict(issued)
@@ -249,10 +249,10 @@ def run_imds(document, request):
     try:
         validated = validate_request(identity, request)
     except (ValueError, TypeError, KeyError):
-        return _rejected("validate", "malformed_request", 403, principal)
+        return _rejected("validate", "malformed_request", 400, principal)
     try:
         authorized = authorize_assignment(validated)
     except ValueError:
-        return _rejected("authorize", "no_assignment", 400, principal, validated["resource"])
+        return _rejected("authorize", "no_assignment", 303, principal, validated["resource"])
     issued = issue_token(authorized)
     return _audit(issued)
